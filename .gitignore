@@ -3,3 +3,6 @@ dist/
 backend/.env
 .env
 *.log
+
+.vercel
+.env*

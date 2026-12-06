@@ -1,7 +1,8 @@
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
+const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 
 export async function request(path, options = {}) {
-  const response = await fetch(path, { headers: JSON_HEADERS, ...options });
+  const response = await fetch(`${API_BASE}${path}`, { headers: JSON_HEADERS, ...options });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
   return data;
