@@ -147,3 +147,49 @@ For production, each state update and audit event should be committed in one MyS
 OpenAI Codex was used as a coding assistant for this project. It helped inspect the existing workspace, explain runtime errors, implement and refactor React/Express components, add the domain safety logic, update MySQL persistence, write tests, and run build/test verification.
 
 The local terminal was used for npm commands, Node syntax checks, MySQL schema creation, API health checks, and Vercel deployment. Vercel CLI was used to create the frontend deployment. No AI-generated code should be treated as a replacement for safety review, PLC validation, penetration testing, or factory commissioning.
+
+## Implementation & Architecture Summary
+
+### Technology stack
+
+- **Frontend:** React 18, Vite, Lucide icons, responsive operator console.
+- **Backend:** Node.js with Express REST API.
+- **Database:** MySQL 8 with junction state, telemetry event, and immutable audit tables.
+- **Controller adapter:** Express simulation endpoint for ACK, NACK, OFFLINE, and delayed responses.
+- **Testing:** Node's framework-free test runner for domain safety and telemetry behavior.
+
+### Request and state flow
+
+```text
+Operator console / telemetry client
+              ↓
+        Express REST API
+              ↓
+   Per-junction serialized command lane
+              ↓
+ Framework-independent domain engine
+              ↓
+ Desired signal state + transition metadata
+              ↓
+ Controller adapter / PLC integration point
+              ↓
+ Actual signal state + audit record
+              ↓
+             MySQL
+```
+
+Clients submit intents such as `MANUAL_GREEN_REQUEST` or telemetry events. They cannot write raw GREEN, YELLOW, or RED values. The domain engine validates every transition, updates queues safely, selects the next phase, and records the resulting state. The frontend polls the API and displays both desired and actual signals so controller divergence is visible.
+
+### Safety and reliability summary
+
+- Crossing green phases are rejected.
+- Every phase change uses YELLOW for 5 seconds and ALL_RED for 2 seconds.
+- Queue values are clamped at zero.
+- Duplicate event IDs are ignored and stale vehicle sequence numbers are not applied.
+- Per-junction locks protect rapid telemetry, manual commands, emergency events, scheduler ticks, and controller responses from races.
+- MySQL persists state and transition timestamps so a restart can resume a mid-transition safely.
+- NACK and OFFLINE controller responses force a safe fail state.
+
+### Current deployment state
+
+The frontend has a Vercel deployment, but the public console requires a publicly deployed Express API and MySQL database. Set `VITE_API_URL` in Vercel to the deployed API URL; keep MySQL credentials only in backend deployment secrets. The local API health endpoint is `http://localhost:4000/api/health` and should report `persistence: mysql` when MySQL mode is active.

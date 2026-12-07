@@ -52,7 +52,6 @@ async function evolve(s){
   scheduleAutomaticAck(next);
   return next;
 }
-setInterval(async()=>{for(const s of await store.listJunctions()) await withLock(s.id, async()=>evolve(await store.getJunction(s.id)))},500);
 app.get('/api/health',(req,res)=>res.json({ok:true, persistence:useMemory?'memory':'mysql'}));
 app.get('/api/junctions',async(req,res)=>res.json(await store.listJunctions()));
 app.post('/api/junctions',async(req,res)=>{ const id=String(req.body.id||'').toLowerCase().replace(/[^a-z0-9-]/g,'-'); if(!id||!req.body.name) return res.status(400).json({error:'id and name are required'}); if(await store.getJunction(id)) return res.status(409).json({error:'junction already exists'}); const s=createJunctionState(id,req.body.name); await store.saveJunction(s); await audit(s,'JUNCTION_CREATED'); res.status(201).json(s); });
@@ -61,4 +60,25 @@ app.post('/api/telemetry/events',async(req,res)=>{const e=req.body; const requir
 app.post('/api/junctions/:id/commands',async(req,res)=>{const s=await store.getJunction(req.params.id); if(!s)return res.status(404).json({error:'junction not found'}); const {command,direction,expiresInMinutes=30}=req.body; try{const next=await withLock(s.id,async()=>{let n=s; if(command==='MANUAL_GREEN_REQUEST'){if(!DIRECTIONS.includes(direction))throw Error('direction required'); n=requestDirection({...s,mode:'MANUAL',manualExpiresAt:new Date(Date.now()+expiresInMinutes*60000).toISOString()},direction,{mode:'MANUAL'});} else if(command==='RETURN_TO_AUTOMATIC'){n={...s,mode:'AUTOMATIC',manualExpiresAt:null};} else throw Error('unsupported command'); await store.saveJunction(n); await audit(n,command,{direction}); return n;}); res.json(next);}catch(err){res.status(400).json({error:err.message});}});
 app.post('/api/controller/ack',async(req,res)=>{const s=await store.getJunction(req.body.junction_id); if(!s)return res.status(404).json({error:'junction not found'}); const delayMs=Math.max(0,Math.min(Number(req.body.delayMs)||0,10000)); if(delayMs) await new Promise(resolve=>setTimeout(resolve,delayMs)); const result=await withLock(s.id,async()=>{let n={...s}; const status=req.body.status; if(!['ACK','NACK','OFFLINE'].includes(status))throw Error('status must be ACK, NACK, or OFFLINE'); n.controllerStatus=status==='ACK'?'ONLINE':status; if(status==='ACK')n.actualSignals={...n.desiredSignals}; if(status==='NACK'||status==='OFFLINE'){n.mode='FAIL_SAFE';n.actualSignals=Object.fromEntries(DIRECTIONS.map(d=>[d,'RED']));} await store.saveJunction(n); await audit(n,`CONTROLLER_${status}`,{delayMs}); return n;}); res.json(result);});
 app.get('/api/junctions/:id/history',async(req,res)=>res.json(await store.history(req.params.id,req.query)));
-store.init().then(()=>app.listen(process.env.PORT||4000,()=>console.log(`Bay Interlock API listening on ${process.env.PORT||4000}`))).catch(err=>{console.error(err);process.exit(1)});
+export default app;
+
+const start = async () => {
+  await store.init();
+
+  if (process.env.VERCEL) return;
+
+  setInterval(async () => {
+    for (const s of await store.listJunctions()) {
+      await withLock(s.id, async () => evolve(await store.getJunction(s.id)));
+    }
+  }, 500);
+
+  app.listen(process.env.PORT || 4000, () => {
+    console.log(`Bay Interlock API listening on ${process.env.PORT || 4000}`);
+  });
+};
+
+start().catch(err => {
+  console.error(err);
+  if (!process.env.VERCEL) process.exit(1);
+});
