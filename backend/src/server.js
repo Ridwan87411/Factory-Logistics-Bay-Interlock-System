@@ -2,7 +2,7 @@ import express from 'express'; import cors from 'cors'; import dotenv from 'dote
 dotenv.config({ path: fileURLToPath(new URL('../.env', import.meta.url)) });
 import { MemoryStore, MySqlStore } from './store.js'; import { DIRECTIONS, MODES, createJunctionState, ingestTelemetry, requestDirection, scoreDirection, tickTransition } from './domain.js';
 const app=express(); app.use(cors()); app.use(express.json());
-const useMemory=process.env.USE_IN_MEMORY !== 'false'; const store=useMemory ? new MemoryStore() : new MySqlStore({host:process.env.MYSQL_HOST,port:process.env.MYSQL_PORT,database:process.env.MYSQL_DATABASE,user:process.env.MYSQL_USER,password:process.env.MYSQL_PASSWORD});
+const useMemory=process.env.USE_IN_MEMORY !== 'false'; const store=useMemory ? new MemoryStore() : new MySqlStore({host:process.env.MYSQL_HOST,port:process.env.MYSQL_PORT,database:process.env.MYSQL_DATABASE,user:process.env.MYSQL_USER,password:process.env.MYSQL_PASSWORD,ssl:{rejectUnauthorized:true} });
 const locks=new Map(); const withLock=(id, fn)=>{ const prior=locks.get(id)||Promise.resolve(); const current=prior.then(fn,fn); locks.set(id,current.catch(()=>{})); return current; };
 const autoAckTimers = new Map();
 const audit=async(s,eventType,details={})=>store.addAudit({junctionId:s.id,eventType,direction:s.activeDirection,mode:s.mode,details});
